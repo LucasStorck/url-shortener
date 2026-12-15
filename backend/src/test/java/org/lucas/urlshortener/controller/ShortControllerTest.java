@@ -2,9 +2,12 @@ package org.lucas.urlshortener.controller;
 
 import org.junit.jupiter.api.Test;
 import org.lucas.urlshortener.exception.GlobalExceptionHandler;
+import org.lucas.urlshortener.exception.RateLimitExceededException;
 import org.lucas.urlshortener.exception.ShortUrlExpiredException;
 import org.lucas.urlshortener.exception.ShortUrlNotFoundException;
 import org.lucas.urlshortener.model.ShortUrl;
+import org.lucas.urlshortener.service.RateLimitRoute;
+import org.lucas.urlshortener.service.RateLimiter;
 import org.lucas.urlshortener.service.ShortUrlService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -14,6 +17,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -30,6 +36,10 @@ public class ShortControllerTest {
 
   @MockitoBean
   ShortUrlService service;
+
+  // WebConfig (a WebMvcConfigurer) is part of the slice and builds the interceptor from this
+  @MockitoBean
+  RateLimiter rateLimiter;
 
   @Test
   void create_rejectsUrlWithSpace() throws Exception {
@@ -124,5 +134,38 @@ public class ShortControllerTest {
         .content("{\"url\":\"https://example.com/" + "x".repeat(2100) + "\"}"))
       .andExpect(status().isBadRequest())
       .andExpect(jsonPath("$.errors.url").value("must be at most 2048 characters"));
+  }
+
+  @Test
+  void create_returns429ProblemDetailWhenRateLimited() throws Exception {
+    doThrow(new RateLimitExceededException(30)).when(rateLimiter).check(eq(RateLimitRoute.CREATE), any());
+
+    mockMvc.perform(post("/api/urls")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"url\":\"https://example.com\"}"))
+      .andExpect(status().isTooManyRequests())
+      .andExpect(header().string("Retry-After", "30"))
+      .andExpect(jsonPath("$.status").value(429));
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void redirect_returns429WhenRateLimited() throws Exception {
+    doThrow(new RateLimitExceededException(5)).when(rateLimiter).check(eq(RateLimitRoute.REDIRECT), any());
+
+    mockMvc.perform(get("/abc1234"))
+      .andExpect(status().isTooManyRequests())
+      .andExpect(header().string("Retry-After", "5"));
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void swaggerUi_isNotRateLimited() throws Exception {
+    // in this slice "/swagger-ui.html" falls to "/{code}", which is exactly why it is excluded in WebConfig
+    when(service.resolve("swagger-ui.html")).thenReturn("https://example.com");
+
+    mockMvc.perform(get("/swagger-ui.html")).andExpect(status().isFound());
+
+    verifyNoInteractions(rateLimiter);
   }
 }

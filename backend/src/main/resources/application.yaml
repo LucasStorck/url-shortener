@@ -23,3 +23,11 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+app:
+  rate-limit:
+    create:
+      capacity: 10
+      period: 1m
+    redirect:
+      capacity: 120
+      period: 1m
