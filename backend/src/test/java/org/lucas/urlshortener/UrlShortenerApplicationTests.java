@@ -1,19 +1,10 @@
 package org.lucas.urlshortener;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.lucas.urlshortener.integration.AbstractIntegrationTest;
 
-@SpringBootTest
-@Testcontainers
-class UrlShortenerApplicationTests {
-
-  @Container
-  @ServiceConnection
-  static PostgreSQLContainer<?> postgreSQLContainer = new PostgreSQLContainer<>("postgres:15");
+// Full context against real Postgres and Redis: Liquibase runs the migrations and Hibernate validates the schema
+class UrlShortenerApplicationTests extends AbstractIntegrationTest {
 
   @Test
   void contextLoads() {
